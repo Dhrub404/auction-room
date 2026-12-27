@@ -1,3 +1,15 @@
 from django.urls import path
 
-urlpatterns = []
+from apps.rooms.views import (
+    RoomCreateView,
+    RoomDetailView,
+    RoomJoinView,
+    RoomPreviewPoolView,
+)
+
+urlpatterns = [
+    path("", RoomCreateView.as_view(), name="room-create"),
+    path("preview-pool/", RoomPreviewPoolView.as_view(), name="room-preview-pool"),
+    path("<str:code>/", RoomDetailView.as_view(), name="room-detail"),
+    path("<str:code>/join/", RoomJoinView.as_view(), name="room-join"),
+]
