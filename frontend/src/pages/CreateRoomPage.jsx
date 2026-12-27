@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CheckCircle2, AlertTriangle, Search, X } from "lucide-react";
-import { createRoom, fetchPlayerMeta, fetchPlayers, previewRoomPool } from "../api/client";
+import { autoCompleteCustomPool, createRoom, fetchPlayerMeta, fetchPlayers, previewRoomPool } from "../api/client";
 import { setStoredToken } from "../ws/useAuctionSocket";
 import { MAX_TEAMS, MIN_TEAMS, TEAM_COLORS } from "../utils/teamColors";
 import { formatLakhs } from "../utils/currency";
@@ -38,7 +38,15 @@ export default function CreateRoomPage() {
   const [teamColor, setTeamColor] = useState(TEAM_COLORS[0].hex);
   const [settings, setSettings] = useState(INITIAL_SETTINGS);
   const [seasons, setSeasons] = useState([]);
-  const [preview, setPreview] = useState({ valid: true, errors: [], pool_count: 0, role_counts: {} });
+  const [preview, setPreview] = useState({
+    valid: true,
+    errors: [],
+    suggestions: [],
+    pool_count: 0,
+    role_counts: {},
+    required_by_role: {},
+    pool_size_adjusted: false,
+  });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -106,6 +114,23 @@ export default function CreateRoomPage() {
       };
     });
   };
+
+  async function handleAutoCompletePool() {
+    try {
+      const res = await autoCompleteCustomPool(settings);
+      setSettings((prev) => ({ ...prev, custom_player_ids: res.custom_player_ids || [] }));
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function applySuggestion(patch) {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      next.pool_size = Math.round(next.num_teams * next.team_size * 1.25);
+      return next;
+    });
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -432,19 +457,45 @@ export default function CreateRoomPage() {
           ) : (
             <AlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
           )}
-          <div>
+          <div className="space-y-2 flex-1">
             {preview.valid ? (
               <div>
-                Pool ready: <strong>{preview.pool_count}</strong> players (WK:{" "}
-                {preview.role_counts?.WK || 0}, BAT: {preview.role_counts?.BAT || 0}, AR:{" "}
-                {preview.role_counts?.AR || 0}, BOWL: {preview.role_counts?.BOWL || 0})
+                Pool ready: <strong>{preview.pool_count}</strong> players
+                <span className="ml-2 text-xs text-emerald-300/90">
+                  (WK: {preview.role_counts?.WK || 0}/{preview.required_by_role?.WK || 0}, BAT:{" "}
+                  {preview.role_counts?.BAT || 0}/{preview.required_by_role?.BAT || 0}, AR:{" "}
+                  {preview.role_counts?.AR || 0}/{preview.required_by_role?.AR || 0}, BOWL:{" "}
+                  {preview.role_counts?.BOWL || 0}/{preview.required_by_role?.BOWL || 0})
+                </span>
+                {preview.pool_size_adjusted && (
+                  <div className="text-xs text-amber-300 mt-1">
+                    Pool size automatically raised to {preview.pool_count} to meet role quotas.
+                  </div>
+                )}
               </div>
             ) : (
-              <ul className="list-disc list-inside space-y-1">
-                {(preview.errors || []).map((err, i) => (
-                  <li key={i}>{err}</li>
-                ))}
-              </ul>
+              <>
+                <ul className="list-disc list-inside space-y-1">
+                  {(preview.errors || []).map((err, i) => (
+                    <li key={i}>{err}</li>
+                  ))}
+                </ul>
+                {preview.suggestions?.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <span className="text-xs text-slate-300 self-center">Quick fixes:</span>
+                    {preview.suggestions.map((sug, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => applySuggestion(sug.patch)}
+                        className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold"
+                      >
+                        {sug.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -468,13 +519,30 @@ export default function CreateRoomPage() {
       {showCustomModal && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
           <div className="bg-arena-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[80vh] flex flex-col p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-white">
-                Custom Player Pool ({settings.custom_player_ids.length} selected)
-              </h3>
-              <button onClick={() => setShowCustomModal(false)} className="text-slate-400 hover:text-white">
-                <X className="w-5 h-5" />
-              </button>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-bold text-white">
+                  Custom Player Pool ({settings.custom_player_ids.length} selected)
+                </h3>
+                <div className="text-xs text-slate-400 mt-0.5">
+                  WK: {preview.role_counts?.WK || 0}/{preview.required_by_role?.WK || 0} • BAT:{" "}
+                  {preview.role_counts?.BAT || 0}/{preview.required_by_role?.BAT || 0} • AR:{" "}
+                  {preview.role_counts?.AR || 0}/{preview.required_by_role?.AR || 0} • BOWL:{" "}
+                  {preview.role_counts?.BOWL || 0}/{preview.required_by_role?.BOWL || 0}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleAutoCompletePool}
+                  className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold"
+                >
+                  Auto-complete pool
+                </button>
+                <button onClick={() => setShowCustomModal(false)} className="text-slate-400 hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />

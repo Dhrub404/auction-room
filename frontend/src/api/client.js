@@ -44,6 +44,13 @@ export function previewRoomPool(settings) {
   });
 }
 
+export function autoCompleteCustomPool(settings) {
+  return apiFetch("/rooms/auto-complete-pool/", {
+    method: "POST",
+    body: JSON.stringify({ settings }),
+  });
+}
+
 export function createRoom(payload) {
   return apiFetch("/rooms/", {
     method: "POST",

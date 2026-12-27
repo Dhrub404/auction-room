@@ -24,6 +24,15 @@ from apps.players.services.ratings import (
     compute_career_rating,
     compute_season_ratings,
 )
+from apps.players.services.role_config import (
+    AR_MIN_BALLS_BOWLED_PER_MATCH,
+    AR_MIN_BALLS_FACED_PER_MATCH,
+    AR_MIN_TOTAL_BALLS_BOWLED,
+    AR_MIN_TOTAL_BALLS_FACED,
+    BOWL_MIN_BALLS_PER_MATCH,
+    BOWL_MIN_TOTAL_BALLS,
+    WK_MIN_STUMPINGS,
+)
 
 CRICSHEET_IPL_ZIP_URL = "https://cricsheet.org/downloads/ipl_male_json.zip"
 CRICSHEET_REGISTER_URL = "https://cricsheet.org/register/people.csv"
@@ -56,19 +65,36 @@ def format_overs(balls_bowled: int) -> str:
     return f"{balls_bowled // 6}.{balls_bowled % 6}"
 
 
-def derive_role(balls_faced: int, balls_bowled: int, stumpings: int) -> str:
+def derive_role(
+    balls_faced: int,
+    balls_bowled: int,
+    stumpings: int,
+    matches: int = 1,
+) -> str:
     """
-    Derive player role (WK, BAT, AR, BOWL) from career workload and stumpings.
-    Overrides in player-overrides.json take precedence over this heuristic.
+    Derive player role (WK, BAT, AR, BOWL) from per-match batting/bowling
+    workload and stumpings. Overrides in player-overrides.json take precedence.
     """
-    if stumpings >= 1:
+    if stumpings >= WK_MIN_STUMPINGS:
         return "WK"
-    if balls_faced >= 180 and balls_bowled >= 180:
+
+    m = max(1, matches)
+    bf_pm = balls_faced / float(m)
+    bb_pm = balls_bowled / float(m)
+
+    if (
+        bf_pm >= AR_MIN_BALLS_FACED_PER_MATCH
+        and bb_pm >= AR_MIN_BALLS_BOWLED_PER_MATCH
+        and balls_faced >= AR_MIN_TOTAL_BALLS_FACED
+        and balls_bowled >= AR_MIN_TOTAL_BALLS_BOWLED
+    ):
         return "AR"
-    if balls_bowled > balls_faced * 1.25 and balls_bowled >= 60:
+
+    if (bb_pm >= BOWL_MIN_BALLS_PER_MATCH and bb_pm > bf_pm) or (
+        balls_bowled >= BOWL_MIN_TOTAL_BALLS and balls_bowled > balls_faced * 1.25
+    ):
         return "BOWL"
-    if balls_bowled >= 120 and balls_faced < 120:
-        return "BOWL"
+
     return "BAT"
 
 
@@ -473,10 +499,11 @@ def parse_zip_and_compute(
     player_meta: dict[str, dict[str, Any]] = {}
 
     for cid, seasons in by_player.items():
+        total_matches = sum(s["matches"] for s in seasons)
         total_bf = sum(s["balls_faced"] for s in seasons)
         total_bb = sum(s["balls_bowled"] for s in seasons)
         total_stumpings = sum(s["stumpings"] for s in seasons)
-        derived_role = derive_role(total_bf, total_bb, total_stumpings)
+        derived_role = derive_role(total_bf, total_bb, total_stumpings, matches=total_matches)
 
         ov = overrides.get(cid, {})
         role = ov.get("role") or derived_role

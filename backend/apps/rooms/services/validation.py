@@ -99,10 +99,6 @@ def validate_room_settings(
                     f"Eligible player pool has {total_eligible} players, "
                     f"but at least {min_needed} are needed to fill all teams."
                 )
-            elif total_eligible < pool_size:
-                errors.append(
-                    f"Requested pool size ({pool_size}) exceeds eligible players ({total_eligible})."
-                )
 
             if comp_mode == "structured":
                 reqs = STRUCTURED_MINIMUMS[team_size]

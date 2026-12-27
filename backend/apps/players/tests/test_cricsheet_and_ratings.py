@@ -26,10 +26,10 @@ def test_format_overs():
 
 
 def test_derive_role():
-    assert derive_role(balls_faced=500, balls_bowled=0, stumpings=5) == "WK"
-    assert derive_role(balls_faced=400, balls_bowled=300, stumpings=0) == "AR"
-    assert derive_role(balls_faced=50, balls_bowled=400, stumpings=0) == "BOWL"
-    assert derive_role(balls_faced=600, balls_bowled=20, stumpings=0) == "BAT"
+    assert derive_role(balls_faced=500, balls_bowled=0, stumpings=5, matches=20) == "WK"
+    assert derive_role(balls_faced=300, balls_bowled=250, stumpings=0, matches=20) == "AR"
+    assert derive_role(balls_faced=50, balls_bowled=400, stumpings=0, matches=20) == "BOWL"
+    assert derive_role(balls_faced=600, balls_bowled=40, stumpings=0, matches=20) == "BAT"
 
 
 def test_process_match_rules_super_over_extras_and_wickets():
