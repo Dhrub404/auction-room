@@ -12,7 +12,7 @@ export async function apiFetch(path, options = {}) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const msg = data.detail || data.error || `Request failed (${res.status})`;
+    const msg = data.detail || data.error || (data.errors && data.errors[0]) || `Request failed (${res.status})`;
     throw new Error(msg);
   }
   return data;
@@ -35,4 +35,47 @@ export function fetchPlayerDetail(id) {
 
 export function fetchPlayerMeta() {
   return apiFetch("/players/meta/");
+}
+
+export function previewRoomPool(settings) {
+  return apiFetch("/rooms/preview-pool/", {
+    method: "POST",
+    body: JSON.stringify({ settings }),
+  });
+}
+
+export function createRoom(payload) {
+  return apiFetch("/rooms/", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchRoom(code) {
+  return apiFetch(`/rooms/${code.toUpperCase()}/`);
+}
+
+export function joinRoom(code, payload) {
+  return apiFetch(`/rooms/${code.toUpperCase()}/join/`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchResults(code) {
+  return apiFetch(`/auction/${code.toUpperCase()}/results/`);
+}
+
+export function savePlayingXI(code, payload) {
+  return apiFetch(`/auction/${code.toUpperCase()}/playing-xi/`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function rematchRoom(code, sessionToken) {
+  return apiFetch(`/auction/${code.toUpperCase()}/rematch/`, {
+    method: "POST",
+    body: JSON.stringify({ session_token: sessionToken }),
+  });
 }
