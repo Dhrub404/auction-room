@@ -66,16 +66,23 @@ export function fetchResults(code) {
   return apiFetch(`/auction/${code.toUpperCase()}/results/`);
 }
 
-export function savePlayingXI(code, payload) {
-  return apiFetch(`/auction/${code.toUpperCase()}/playing-xi/`, {
+export function saveLineup(code, payload) {
+  return apiFetch(`/auction/${code.toUpperCase()}/lineup/`, {
     method: "POST",
     body: JSON.stringify(payload),
   });
 }
 
-export function rematchRoom(code, sessionToken) {
+export function simulateTournament(code) {
+  return apiFetch(`/auction/${code.toUpperCase()}/simulate/`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function rematchRoom(code, sessionToken, settings = null) {
   return apiFetch(`/auction/${code.toUpperCase()}/rematch/`, {
     method: "POST",
-    body: JSON.stringify({ session_token: sessionToken }),
+    body: JSON.stringify({ session_token: sessionToken, settings }),
   });
 }

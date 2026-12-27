@@ -62,6 +62,11 @@ export default function LobbyView({ state, send }) {
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-sm text-white truncate">{t.name}</span>
+                      {t.is_champion && (
+                        <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">
+                          🏆 DEFENDING CHAMP {t.titles_won > 1 ? `(${t.titles_won}x)` : ""}
+                        </span>
+                      )}
                       {isHostTeam && (
                         <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">
                           <Crown className="w-3 h-3" /> HOST
@@ -164,10 +169,8 @@ export default function LobbyView({ state, send }) {
             <span>{room.settings?.bid_timer}s</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-slate-400">Playing / Max Squad:</span>
-            <span>
-              {room.settings?.playing_team_size} / {room.settings?.max_squad_size}
-            </span>
+            <span className="text-slate-400">Team Size:</span>
+            <span>{room.settings?.team_size || room.settings?.playing_team_size} players</span>
           </div>
           <div className="flex justify-between">
             <span className="text-slate-400">Composition:</span>
@@ -175,7 +178,7 @@ export default function LobbyView({ state, send }) {
           </div>
           <div className="flex justify-between">
             <span className="text-slate-400">Overseas Limit:</span>
-            <span>{room.settings?.overseas_limit ? "On (8 / 4)" : "Off"}</span>
+            <span>{room.settings?.overseas_limit ? "On (Max 4)" : "Off"}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-slate-400">Unsold Round:</span>

@@ -9,14 +9,13 @@ import { formatLakhs } from "../utils/currency";
 const INITIAL_SETTINGS = {
   num_teams: 4,
   bid_timer: 15,
-  playing_team_size: 11,
-  max_squad_size: 15,
+  team_size: 11,
   purse_lakhs: 12000,
   pool_category: "all_time_stars",
   season: 2024,
   season_top_n: 100,
   min_matches: 10,
-  pool_size: 75,
+  pool_size: 55,
   composition_mode: "structured",
   auction_order: "role_sets",
   base_price_mode: "auto",
@@ -59,15 +58,12 @@ export default function CreateRoomPage() {
       .catch(() => {});
   }, []);
 
-  // Keep default pool_size synced when teams or max_squad_size changes
+  // Keep default pool_size synced when teams or team_size changes
   const updateSetting = (key, val) => {
     setSettings((prev) => {
       const next = { ...prev, [key]: val };
-      if (key === "playing_team_size" && next.max_squad_size < val) {
-        next.max_squad_size = val;
-      }
-      if (key === "num_teams" || key === "max_squad_size") {
-        next.pool_size = Math.round(next.num_teams * next.max_squad_size * 1.25);
+      if (key === "num_teams" || key === "team_size") {
+        next.pool_size = Math.round(next.num_teams * next.team_size * 1.25);
       }
       return next;
     });
@@ -227,27 +223,13 @@ export default function CreateRoomPage() {
             </div>
 
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Playing Team Size (5–11)</label>
+              <label className="block text-xs text-slate-400 mb-1">Team Size (5–11 players)</label>
               <input
                 type="number"
                 min={5}
                 max={11}
-                value={settings.playing_team_size}
-                onChange={(e) => updateSetting("playing_team_size", Number(e.target.value))}
-                className="w-full bg-arena-950 border border-slate-700 rounded-lg px-3 py-2 text-white"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">
-                Max Squad Size ({settings.playing_team_size}–15)
-              </label>
-              <input
-                type="number"
-                min={settings.playing_team_size}
-                max={15}
-                value={settings.max_squad_size}
-                onChange={(e) => updateSetting("max_squad_size", Number(e.target.value))}
+                value={settings.team_size}
+                onChange={(e) => updateSetting("team_size", Number(e.target.value))}
                 className="w-full bg-arena-950 border border-slate-700 rounded-lg px-3 py-2 text-white"
               />
             </div>
@@ -351,7 +333,7 @@ export default function CreateRoomPage() {
                 <label className="block text-xs text-slate-400 mb-1">Pool Size</label>
                 <input
                   type="number"
-                  min={settings.num_teams * settings.playing_team_size}
+                  min={settings.num_teams * settings.team_size}
                   value={settings.pool_size}
                   onChange={(e) => updateSetting("pool_size", Number(e.target.value))}
                   className="w-full bg-arena-950 border border-slate-700 rounded-lg px-3 py-2 text-white"
@@ -419,7 +401,7 @@ export default function CreateRoomPage() {
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2 text-xs">
             {[
               ["unsold_round", "Unsold Round"],
-              ["overseas_limit", "Overseas Limit (8/4)"],
+              ["overseas_limit", "Overseas Limit (Max 4)"],
               ["spectators_enabled", "Spectators"],
               ["chat_enabled", "Live Chat"],
               ["sound_enabled", "Sound Effects"],

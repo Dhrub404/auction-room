@@ -33,19 +33,18 @@ function computeBidDisabledReason(myTeam, lot, settings) {
   if (!lot) return "Waiting for lot";
   if (lot.leading_team_id === myTeam.id) return "You are leading";
 
-  const maxSquad = settings.max_squad_size || 15;
-  if (myTeam.squad_count >= maxSquad) return "Squad is full";
+  const teamSize = settings.team_size || settings.playing_team_size || 11;
+  if (myTeam.squad_count >= teamSize) return "Team is full";
 
   const bidAmount = lot.next_bid_amount;
   if (bidAmount > myTeam.purse_remaining) return "Exceeds purse";
 
   const player = lot.player;
-  if (settings.overseas_limit && player.is_overseas && myTeam.overseas_count >= 8) {
-    return "Overseas limit (8) reached";
+  if (settings.overseas_limit && player.is_overseas && myTeam.overseas_count >= 4) {
+    return "Overseas limit (4) reached";
   }
 
-  const playingSize = settings.playing_team_size || 11;
-  const slotsLeft = Math.max(0, playingSize - (myTeam.squad_count + 1));
+  const slotsLeft = Math.max(0, teamSize - (myTeam.squad_count + 1));
   const minSlot = settings.base_price_mode === "flat" ? settings.flat_base_price_lakhs || 50 : 30;
   const reserve = slotsLeft * minSlot;
   if (myTeam.purse_remaining - bidAmount < reserve) {
@@ -53,10 +52,10 @@ function computeBidDisabledReason(myTeam, lot, settings) {
   }
 
   if (settings.composition_mode === "structured") {
-    const reqs = STRUCTURED_MINS[playingSize] || STRUCTURED_MINS[11];
+    const reqs = STRUCTURED_MINS[teamSize] || STRUCTURED_MINS[11];
     const rc = { ...myTeam.role_counts, [player.role]: (myTeam.role_counts?.[player.role] || 0) + 1 };
     const needed = Object.entries(reqs).reduce((acc, [r, m]) => acc + Math.max(0, m - (rc[r] || 0)), 0);
-    const remainingSlots = maxSquad - (myTeam.squad_count + 1);
+    const remainingSlots = teamSize - (myTeam.squad_count + 1);
     if (needed > remainingSlots) return "Breaks structured composition";
   }
 
@@ -419,7 +418,7 @@ export default function AuctionRoomView({
                       <div className="text-right shrink-0">
                         <div className="font-bold text-amber-400">{formatLakhs(t.purse_remaining)}</div>
                         <div className="text-[11px] text-slate-400">
-                          {t.squad_count}/{settings.max_squad_size}
+                          {t.squad_count}/{settings.team_size || settings.playing_team_size || 11}
                         </div>
                       </div>
                     </div>
