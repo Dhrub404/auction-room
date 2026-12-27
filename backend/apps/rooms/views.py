@@ -4,6 +4,7 @@ from django.shortcuts import get_object_or_404
 from django.utils.html import escape
 from rest_framework import status
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.rooms.constants import TEAM_COLORS
@@ -17,6 +18,9 @@ from apps.rooms.services.validation import validate_room_settings
 
 
 class RoomCreateView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "room_create"
+
     def post(self, request):
         raw_settings = request.data.get("settings") or {}
         team_name = escape((request.data.get("team_name") or "").strip())
