@@ -25,6 +25,7 @@ class Player(models.Model):
     base_price_lakhs = models.IntegerField(default=30)
 
     career_stats = models.JSONField(default=dict)
+    career_phase_stats = models.JSONField(default=dict)
     best_batting_season = models.JSONField(default=dict)
     best_bowling_season = models.JSONField(default=dict)
     updated_at = models.DateTimeField(auto_now=True)
@@ -83,9 +84,33 @@ class PlayerSeasonStat(models.Model):
     bowling_rating = models.FloatField(default=0.0)
     overall_rating = models.FloatField(default=0.0, db_index=True)
 
+    # Phase ball-outcome counts for simulator
+    phase_stats = models.JSONField(default=dict)
+
     class Meta:
         unique_together = [("player", "season")]
         ordering = ["-season", "-overall_rating"]
 
     def __str__(self) -> str:
         return f"{self.player.name} - {self.season}"
+
+
+class HeadToHeadStat(models.Model):
+    batter = models.ForeignKey(
+        Player, on_delete=models.CASCADE, related_name="h2h_as_batter"
+    )
+    bowler = models.ForeignKey(
+        Player, on_delete=models.CASCADE, related_name="h2h_as_bowler"
+    )
+    balls = models.IntegerField(default=0)
+    runs = models.IntegerField(default=0)
+    wickets = models.IntegerField(default=0)
+    fours = models.IntegerField(default=0)
+    sixes = models.IntegerField(default=0)
+    dots = models.IntegerField(default=0)
+    wides = models.IntegerField(default=0)
+    noballs = models.IntegerField(default=0)
+
+    class Meta:
+        unique_together = [("batter", "bowler")]
+        indexes = [models.Index(fields=["batter", "bowler"])]

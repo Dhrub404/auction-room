@@ -6,7 +6,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from apps.players.models import Player, PlayerSeasonStat
+from apps.players.models import HeadToHeadStat, Player, PlayerSeasonStat
 from apps.players.services.cricsheet import (
     download_cricsheet_data,
     load_overrides,
@@ -66,12 +66,13 @@ class Command(BaseCommand):
         self.stdout.write("Parsing matches and computing stats & ratings...")
         register_map = load_register(register_path)
         overrides = load_overrides(overrides_path)
-        player_dicts, season_rows = parse_zip_and_compute(
+        player_dicts, season_rows, h2h_buckets = parse_zip_and_compute(
             zip_path, register_map, overrides
         )
 
         self.stdout.write(
-            f"Seeding {len(player_dicts)} players and {len(season_rows)} season records..."
+            f"Seeding {len(player_dicts)} players, {len(season_rows)} season records, "
+            f"and {len(h2h_buckets)} H2H matchups..."
         )
         with transaction.atomic():
             cid_to_player = {}
@@ -89,6 +90,7 @@ class Command(BaseCommand):
                         "career_rating": p_data["career_rating"],
                         "base_price_lakhs": p_data["base_price_lakhs"],
                         "career_stats": p_data["career_stats"],
+                        "career_phase_stats": p_data["career_phase_stats"],
                         "best_batting_season": p_data["best_batting_season"],
                         "best_bowling_season": p_data["best_bowling_season"],
                     },
@@ -134,10 +136,23 @@ class Command(BaseCommand):
                     batting_rating=row["batting_rating"],
                     bowling_rating=row["bowling_rating"],
                     overall_rating=row["overall_rating"],
+                    phase_stats=row.get("phase_stats", {}),
                 )
                 for row in season_rows
             ]
             PlayerSeasonStat.objects.bulk_create(season_objs, batch_size=1000)
+
+            HeadToHeadStat.objects.all().delete()
+            h2h_objs = [
+                HeadToHeadStat(
+                    batter=cid_to_player[bat_cid],
+                    bowler=cid_to_player[bowl_cid],
+                    **vals,
+                )
+                for (bat_cid, bowl_cid), vals in h2h_buckets.items()
+                if bat_cid in cid_to_player and bowl_cid in cid_to_player
+            ]
+            HeadToHeadStat.objects.bulk_create(h2h_objs, batch_size=2000)
 
         self.stdout.write(self.style.SUCCESS("Database seeded successfully."))
 

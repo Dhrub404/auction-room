@@ -112,6 +112,24 @@ def load_overrides(overrides_path: Path) -> dict[str, dict[str, Any]]:
     return data.get("players", {})
 
 
+def _empty_phase_bucket() -> dict[str, dict[str, int]]:
+    return {
+        p: {
+            "bat_balls": 0, "bat_0": 0, "bat_1": 0, "bat_2": 0, "bat_3": 0, "bat_4": 0, "bat_6": 0, "bat_w": 0,
+            "bowl_balls": 0, "bowl_0": 0, "bowl_1": 0, "bowl_2": 0, "bowl_3": 0, "bowl_4": 0, "bowl_6": 0, "bowl_w": 0, "bowl_wd": 0, "bowl_nb": 0,
+        }
+        for p in ("powerplay", "middle", "death")
+    }
+
+
+def _phase_for_over(over_num: int) -> str:
+    if over_num < 6:
+        return "powerplay"
+    if over_num < 15:
+        return "middle"
+    return "death"
+
+
 def _new_season_bucket(cricsheet_id: str, season: int) -> dict[str, Any]:
     return {
         "cricsheet_id": cricsheet_id,
@@ -140,6 +158,7 @@ def _new_season_bucket(cricsheet_id: str, season: int) -> dict[str, Any]:
         "catches": 0,
         "stumpings": 0,
         "run_outs": 0,
+        "phase_stats": _empty_phase_bucket(),
     }
 
 
@@ -147,6 +166,7 @@ def process_match_dict(
     match: dict[str, Any],
     season_buckets: dict[tuple[str, int], dict[str, Any]],
     short_names: dict[str, str],
+    h2h_buckets: dict[tuple[str, str], dict[str, int]] | None = None,
 ) -> None:
     """
     Process a single parsed Cricsheet match JSON dict into `season_buckets`.
@@ -190,11 +210,18 @@ def process_match_dict(
     stumpings_match: dict[str, int] = defaultdict(int)
     run_outs_match: dict[str, int] = defaultdict(int)
 
+    def _ensure_bucket(cid: str) -> dict[str, Any]:
+        k = (cid, season)
+        if k not in season_buckets:
+            season_buckets[k] = _new_season_bucket(cid, season)
+        return season_buckets[k]
+
     for inning in match.get("innings", []):
         if inning.get("super_over"):
             continue
 
         for over in inning.get("overs", []):
+            phase = _phase_for_over(int(over.get("over", 0)))
             for delivery in over.get("deliveries", []):
                 batter_id = get_id(delivery.get("batter"))
                 non_striker_id = get_id(delivery.get("non_striker"))
@@ -276,6 +303,59 @@ def process_match_dict(
                             fid = get_id(f.get("name"))
                             if fid:
                                 run_outs_match[fid] += 1
+
+                # Phase & H2H tracking for simulator
+                is_bowler_wkt = any(
+                    (w.get("kind") or "").lower() in BOWLER_WICKET_KINDS
+                    for w in delivery.get("wickets", [])
+                )
+                run_bucket = batter_runs if batter_runs in (0, 1, 2, 3, 4, 6) else (4 if batter_runs == 5 else 6)
+
+                if batter_id and not is_wide:
+                    b_phase = _ensure_bucket(batter_id)["phase_stats"][phase]
+                    b_phase["bat_balls"] += 1
+                    if is_bowler_wkt:
+                        b_phase["bat_w"] += 1
+                    else:
+                        b_phase[f"bat_{run_bucket}"] += 1
+
+                if bowler_id:
+                    bw_phase = _ensure_bucket(bowler_id)["phase_stats"][phase]
+                    if is_wide:
+                        bw_phase["bowl_wd"] += 1
+                    elif is_noball:
+                        bw_phase["bowl_nb"] += 1
+                    else:
+                        bw_phase["bowl_balls"] += 1
+                        if is_bowler_wkt:
+                            bw_phase["bowl_w"] += 1
+                        else:
+                            bw_phase[f"bowl_{run_bucket}"] += 1
+
+                if h2h_buckets is not None and batter_id and bowler_id:
+                    hk = (batter_id, bowler_id)
+                    if hk not in h2h_buckets:
+                        h2h_buckets[hk] = {
+                            "balls": 0, "runs": 0, "wickets": 0,
+                            "fours": 0, "sixes": 0, "dots": 0, "wides": 0, "noballs": 0,
+                        }
+                    h = h2h_buckets[hk]
+                    if is_wide:
+                        h["wides"] += 1
+                    else:
+                        h["balls"] += 1
+                        h["runs"] += batter_runs
+                        if is_noball:
+                            h["noballs"] += 1
+                        if is_bowler_wkt:
+                            h["wickets"] += 1
+                        elif batter_runs == 0:
+                            h["dots"] += 1
+                        if not non_boundary:
+                            if batter_runs == 4:
+                                h["fours"] += 1
+                            elif batter_runs == 6:
+                                h["sixes"] += 1
 
     # Aggregate match stats into season buckets
     for cid in match_players:
@@ -361,14 +441,15 @@ def parse_zip_and_compute(
     zip_path: Path,
     register_map: dict[str, str],
     overrides: dict[str, dict[str, Any]],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[tuple[str, str], dict[str, int]]]:
     """
     Parse all match JSONs in `zip_path`, compute per-season and career stats,
-    derive/override roles & metadata, and compute ratings.
-    Returns (player_dicts, season_stat_dicts).
+    phase outcome counts, and H2H records.
+    Returns (player_dicts, season_stat_dicts, h2h_buckets).
     """
     season_buckets: dict[tuple[str, int], dict[str, Any]] = {}
     short_names: dict[str, str] = {}
+    h2h_buckets: dict[tuple[str, str], dict[str, int]] = {}
 
     with zipfile.ZipFile(zip_path, "r") as zf:
         for name in zf.namelist():
@@ -376,7 +457,7 @@ def parse_zip_and_compute(
                 continue
             with zf.open(name) as f:
                 match = json.load(io.TextIOWrapper(f, encoding="utf-8"))
-                process_match_dict(match, season_buckets, short_names)
+                process_match_dict(match, season_buckets, short_names, h2h_buckets=h2h_buckets)
 
     # Group by player and by season
     by_player: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -539,6 +620,14 @@ def parse_zip_and_compute(
             [s["overall_rating"] for s in seasons], matches
         )
 
+        # Aggregate career phase stats
+        career_phase = _empty_phase_bucket()
+        for s in seasons:
+            sp = s.get("phase_stats", {})
+            for ph in ("powerplay", "middle", "death"):
+                for k, v in sp.get(ph, {}).items():
+                    career_phase[ph][k] += v
+
         meta = player_meta[cid]
         player_dicts.append(
             {
@@ -546,9 +635,10 @@ def parse_zip_and_compute(
                 "career_rating": career_rating,
                 "base_price_lakhs": base_price_from_rating(career_rating),
                 "career_stats": career_stats,
+                "career_phase_stats": career_phase,
                 "best_batting_season": best_batting_summary,
                 "best_bowling_season": best_bowling_summary,
             }
         )
 
-    return player_dicts, all_season_rows
+    return player_dicts, all_season_rows, h2h_buckets
