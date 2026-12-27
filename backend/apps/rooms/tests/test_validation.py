@@ -9,7 +9,7 @@ def test_team_colors_at_least_15_distinct():
 
 def test_validate_2_teams_succeeds():
     ok, errors, normalized = validate_room_settings(
-        {"num_teams": MIN_TEAMS, "playing_team_size": 11, "max_squad_size": 15},
+        {"num_teams": MIN_TEAMS, "team_size": 11},
         eligible_role_counts={"WK": 10, "BAT": 20, "AR": 15, "BOWL": 20},
     )
     assert ok is True
@@ -18,15 +18,15 @@ def test_validate_2_teams_succeeds():
 
 
 def test_validate_15_teams_succeeds():
-    # 15 teams * 11 playing = 165 min; 15 * 15 * 1.25 = 281 default pool
+    # 15 teams * 11 = 165 min; 15 * 11 * 1.25 = 206 default pool
     ok, errors, normalized = validate_room_settings(
-        {"num_teams": MAX_TEAMS, "playing_team_size": 11, "max_squad_size": 15},
+        {"num_teams": MAX_TEAMS, "team_size": 11},
         eligible_role_counts={"WK": 20, "BAT": 100, "AR": 60, "BOWL": 120},
     )
     assert ok is True
     assert errors == []
     assert normalized["num_teams"] == 15
-    assert normalized["pool_size"] == 281
+    assert normalized["pool_size"] == 206
 
 
 def test_validate_rejects_16th_team_and_1_team():
@@ -41,7 +41,7 @@ def test_validate_rejects_16th_team_and_1_team():
 
 def test_validate_15_teams_insufficient_pool_or_role_rejected():
     ok, errors, _ = validate_room_settings(
-        {"num_teams": 15, "playing_team_size": 11, "max_squad_size": 15, "pool_size": 165},
+        {"num_teams": 15, "team_size": 11, "pool_size": 165},
         eligible_role_counts={"WK": 10, "BAT": 80, "AR": 40, "BOWL": 60},
     )
     assert ok is False

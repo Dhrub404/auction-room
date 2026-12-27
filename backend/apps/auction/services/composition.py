@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from apps.rooms.constants import STRUCTURED_MINIMUMS
+from apps.rooms.constants import OVERSEAS_MAX_PER_TEAM, STRUCTURED_MINIMUMS
 
 
 def next_bid_increment(current_bid_lakhs: int, settings: dict[str, Any]) -> int:
@@ -32,16 +32,20 @@ def next_valid_bid(
     return current_bid_lakhs + next_bid_increment(current_bid_lakhs, settings)
 
 
+def get_team_size(settings: dict[str, Any]) -> int:
+    return int(settings.get("team_size") or settings.get("playing_team_size") or 11)
+
+
 def min_reserve_needed_lakhs(
     squad_count_after_buy: int,
     settings: dict[str, Any],
 ) -> int:
     """
     Minimum purse (in Lakhs) a team must retain after this buy so it can still
-    fill its remaining `playing_team_size` slots at minimum base price.
+    fill its remaining `team_size` slots at minimum base price.
     """
-    playing_size = int(settings.get("playing_team_size", 11))
-    slots_left = max(0, playing_size - squad_count_after_buy)
+    team_size = get_team_size(settings)
+    slots_left = max(0, team_size - squad_count_after_buy)
     if settings.get("base_price_mode") == "flat":
         min_slot_price = int(settings.get("flat_base_price_lakhs") or 50)
     else:
@@ -68,24 +72,23 @@ def check_bid_eligibility(
     if leading_team_id and str(leading_team_id) == str(team_id):
         return False, "Already leading"
 
-    max_squad = int(settings.get("max_squad_size", 15))
-    if team_squad_count >= max_squad:
-        return False, "Squad is full"
+    team_size = get_team_size(settings)
+    if team_squad_count >= team_size:
+        return False, "Team is full"
 
     if bid_amount > team_purse:
         return False, "Exceeds remaining purse"
 
     if settings.get("overseas_limit") and player_is_overseas:
-        if team_overseas_count >= 8:
-            return False, "Overseas squad limit (8) reached"
+        if team_overseas_count >= OVERSEAS_MAX_PER_TEAM:
+            return False, f"Overseas limit ({OVERSEAS_MAX_PER_TEAM}) reached"
 
     reserve = min_reserve_needed_lakhs(team_squad_count + 1, settings)
     if team_purse - bid_amount < reserve:
         return False, f"Must reserve ₹{reserve}L for remaining slots"
 
     if settings.get("composition_mode") == "structured":
-        playing_size = int(settings.get("playing_team_size", 11))
-        reqs = STRUCTURED_MINIMUMS.get(playing_size, STRUCTURED_MINIMUMS[11])
+        reqs = STRUCTURED_MINIMUMS.get(team_size, STRUCTURED_MINIMUMS[11])
         counts_after = {
             r: int(team_role_counts.get(r, 0)) for r in ("WK", "BAT", "AR", "BOWL")
         }
@@ -94,7 +97,7 @@ def check_bid_eligibility(
         total_still_needed = sum(
             max(0, reqs[r] - counts_after.get(r, 0)) for r in reqs
         )
-        remaining_slots = max_squad - (team_squad_count + 1)
+        remaining_slots = team_size - (team_squad_count + 1)
         if total_still_needed > remaining_slots:
             return False, "Breaks structured composition"
 

@@ -21,8 +21,7 @@ def test_create_fetch_and_join_room():
             "team_color": "#3B82F6",
             "settings": {
                 "num_teams": 2,
-                "playing_team_size": 5,
-                "max_squad_size": 6,
+                "team_size": 5,
                 "pool_size": 16,
             },
         },

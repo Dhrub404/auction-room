@@ -42,8 +42,7 @@ def test_bid_increments_and_next_valid_bid():
 def test_bid_eligibility_reserve_overseas_and_structured():
     s = {
         **default_room_settings(),
-        "playing_team_size": 5,
-        "max_squad_size": 5,
+        "team_size": 5,
         "overseas_limit": True,
         "composition_mode": "structured",
     }
@@ -65,18 +64,18 @@ def test_bid_eligibility_reserve_overseas_and_structured():
     assert ok is False
     assert "reserve" in reason.lower()
 
-    # Overseas limit (8)
+    # Overseas limit (4 max per team)
     ok_os, reason_os = check_bid_eligibility(
         team_id="t1",
         team_purse=5000,
         team_squad_count=4,
-        team_overseas_count=8,
+        team_overseas_count=4,
         team_role_counts={"WK": 1, "BAT": 1, "AR": 1, "BOWL": 1},
         player_role="BOWL",
         player_is_overseas=True,
         bid_amount=50,
         leading_team_id=None,
-        settings={**s, "max_squad_size": 10},
+        settings=s,
     )
     assert ok_os is False
     assert "overseas" in reason_os.lower()
@@ -111,8 +110,7 @@ def test_engine_bid_pass_close_and_undo():
     settings = {
         **default_room_settings(),
         "num_teams": 2,
-        "playing_team_size": 5,
-        "max_squad_size": 6,
+        "team_size": 5,
         "pool_size": 12,
         "purse_lakhs": 5000,
         "unsold_round": False,

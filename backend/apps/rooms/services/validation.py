@@ -7,11 +7,10 @@ from typing import Any
 from apps.rooms.constants import (
     ALLOWED_TIMERS,
     MAX_PURSE_LAKHS,
-    MAX_PLAYING_SIZE,
-    MAX_SQUAD_CAP,
+    MAX_TEAM_SIZE,
     MAX_TEAMS,
-    MIN_PLAYING_SIZE,
     MIN_PURSE_LAKHS,
+    MIN_TEAM_SIZE,
     MIN_TEAMS,
     STRUCTURED_MINIMUMS,
 )
@@ -21,14 +20,13 @@ def default_room_settings() -> dict[str, Any]:
     return {
         "num_teams": 4,
         "bid_timer": 15,
-        "playing_team_size": 11,
-        "max_squad_size": 15,
+        "team_size": 11,
         "purse_lakhs": 12000,  # ₹120 Cr
         "pool_category": "all_time_stars",
         "season": None,
         "season_top_n": None,
         "min_matches": 10,
-        "pool_size": None,  # defaults to num_teams * max_squad_size * 1.25
+        "pool_size": None,  # defaults to num_teams * team_size * 1.25
         "composition_mode": "structured",
         "auction_order": "role_sets",
         "base_price_mode": "auto",
@@ -51,11 +49,14 @@ def validate_room_settings(
     eligible_role_counts: dict[str, int] | None = None,
 ) -> tuple[bool, list[str], dict[str, Any]]:
     """
-    Validate room settings against Section 4 rules (including 2-15 teams)
+    Validate room settings against Section 4 rules (2-15 teams, 5-11 team size, no bench)
     and optional `eligible_role_counts` ({"WK": n, "BAT": n, "AR": n, "BOWL": n}).
-    Returns (is_valid, errors, normalized_settings).
     """
     settings = {**default_room_settings(), **raw_settings}
+    # Support legacy key if passed
+    if "team_size" not in raw_settings and "playing_team_size" in raw_settings:
+        settings["team_size"] = raw_settings["playing_team_size"]
+
     errors: list[str] = []
 
     num_teams = settings.get("num_teams")
@@ -66,17 +67,9 @@ def validate_room_settings(
     if bid_timer not in ALLOWED_TIMERS:
         errors.append(f"Bid timer must be one of {ALLOWED_TIMERS} seconds.")
 
-    playing_size = settings.get("playing_team_size")
-    if not isinstance(playing_size, int) or not (MIN_PLAYING_SIZE <= playing_size <= MAX_PLAYING_SIZE):
-        errors.append(f"Playing team size must be between {MIN_PLAYING_SIZE} and {MAX_PLAYING_SIZE}.")
-
-    max_squad = settings.get("max_squad_size")
-    if (
-        not isinstance(max_squad, int)
-        or not isinstance(playing_size, int)
-        or not (playing_size <= max_squad <= MAX_SQUAD_CAP)
-    ):
-        errors.append(f"Maximum squad size must be between playing team size and {MAX_SQUAD_CAP}.")
+    team_size = settings.get("team_size")
+    if not isinstance(team_size, int) or isinstance(team_size, bool) or not (MIN_TEAM_SIZE <= team_size <= MAX_TEAM_SIZE):
+        errors.append(f"Team size must be between {MIN_TEAM_SIZE} and {MAX_TEAM_SIZE}.")
 
     purse = settings.get("purse_lakhs")
     if not isinstance(purse, int) or not (MIN_PURSE_LAKHS <= purse <= MAX_PURSE_LAKHS):
@@ -87,16 +80,16 @@ def validate_room_settings(
         errors.append("Team composition must be 'structured' or 'all_mixed'.")
 
     if not errors:
-        min_needed = num_teams * playing_size
+        min_needed = num_teams * team_size
         pool_size = settings.get("pool_size")
         if pool_size is None:
-            pool_size = int(round(num_teams * max_squad * 1.25))
+            pool_size = int(round(num_teams * team_size * 1.25))
             settings["pool_size"] = pool_size
 
         if not isinstance(pool_size, int) or pool_size < min_needed:
             errors.append(
                 f"Pool size ({pool_size}) must be at least {min_needed} "
-                f"({num_teams} teams × {playing_size} playing slots)."
+                f"({num_teams} teams × {team_size} players)."
             )
 
         if eligible_role_counts is not None:
@@ -112,7 +105,7 @@ def validate_room_settings(
                 )
 
             if comp_mode == "structured":
-                reqs = STRUCTURED_MINIMUMS[playing_size]
+                reqs = STRUCTURED_MINIMUMS[team_size]
                 for role, per_team_min in reqs.items():
                     needed_role = per_team_min * num_teams
                     available_role = eligible_role_counts.get(role, 0)

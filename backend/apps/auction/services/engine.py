@@ -9,8 +9,14 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.auction.models import ActivityLog, AuctionLot, Bid
-from apps.auction.services.composition import check_bid_eligibility, next_valid_bid
+from apps.auction.services.composition import (
+    check_bid_eligibility,
+    get_team_size,
+    next_valid_bid,
+)
+from apps.players.models import Player
 from apps.players.serializers import PlayerDetailSerializer
+from apps.rooms.constants import OVERSEAS_MAX_PER_TEAM, STRUCTURED_MINIMUMS
 from apps.rooms.models import Room, Team
 from apps.rooms.serializers import TeamSerializer
 from apps.rooms.services.pool_builder import build_eligible_players, lot_base_price
@@ -145,10 +151,10 @@ def _activate_next_or_finish(room: Room) -> dict[str, Any]:
     Must be called inside transaction.atomic() with room locked.
     """
     teams = list(Team.objects.select_for_update().filter(room=room))
-    max_squad = int(room.settings.get("max_squad_size", 15))
+    team_size = get_team_size(room.settings)
 
     # End immediately if all teams are full
-    if teams and all(t.squad_count >= max_squad for t in teams):
+    if teams and all(t.squad_count >= team_size for t in teams):
         return _finish_auction(room, teams)
 
     next_lot = (
@@ -175,7 +181,7 @@ def _activate_next_or_finish(room: Room) -> dict[str, Any]:
             .select_related("player")
             .order_by("order_index")
         )
-        has_open_slots = any(t.squad_count < max_squad for t in teams)
+        has_open_slots = any(t.squad_count < team_size for t in teams)
         if unsold and has_open_slots:
             room.unsold_round_started = True
             room.save(update_fields=["unsold_round_started"])
@@ -221,64 +227,126 @@ def _activate_next_or_finish(room: Room) -> dict[str, Any]:
 
 
 def _finish_auction(room: Room, teams: list[Team]) -> dict[str, Any]:
-    """Finish auction and auto-assign unsold players if any team is short of playing_team_size."""
-    playing_size = int(room.settings.get("playing_team_size", 11))
-    unsold_lots = list(
+    """
+    Finish auction and run turn-based automatic allocation (fewest players first)
+    until every team has exactly `team_size` players.
+    """
+    team_size = get_team_size(room.settings)
+    comp_mode = room.settings.get("composition_mode", "structured")
+    overseas_limit = bool(room.settings.get("overseas_limit", False))
+    reqs = STRUCTURED_MINIMUMS.get(team_size, STRUCTURED_MINIMUMS[11])
+
+    # Pool of unbought lots (unsold, skipped, upcoming), sorted best-rated first
+    candidate_lots = list(
         AuctionLot.objects.select_for_update()
-        .filter(room=room, status=AuctionLot.STATUS_UNSOLD)
+        .filter(
+            room=room,
+            status__in=[
+                AuctionLot.STATUS_UNSOLD,
+                AuctionLot.STATUS_SKIPPED,
+                AuctionLot.STATUS_UPCOMING,
+            ],
+        )
         .select_related("player")
-        .order_by("round_number", "order_index")
+        .order_by("-player__career_rating", "order_index")
     )
+    # Deduplicate by player_id (round 1 + round 2 unsold may share player)
+    seen_pids = set(
+        AuctionLot.objects.filter(room=room, status=AuctionLot.STATUS_SOLD).values_list(
+            "player_id", flat=True
+        )
+    )
+    unique_candidates: list[AuctionLot] = []
+    for l in candidate_lots:
+        if l.player_id not in seen_pids:
+            seen_pids.add(l.player_id)
+            unique_candidates.append(l)
+
     auto_assigned = []
 
-    for team in teams:
-        while team.squad_count < playing_size and unsold_lots:
-            assigned = False
-            for idx, lot in enumerate(unsold_lots):
-                eligible, _ = check_bid_eligibility(
-                    team_id=str(team.id),
-                    team_purse=team.purse_remaining,
-                    team_squad_count=team.squad_count,
-                    team_overseas_count=team.overseas_count,
-                    team_role_counts=team.role_counts,
-                    player_role=lot.player.role,
-                    player_is_overseas=lot.player.is_overseas,
-                    bid_amount=lot.base_price,
-                    leading_team_id=None,
-                    settings=room.settings,
+    def _missing_roles(team: Team) -> set[str]:
+        if comp_mode != "structured":
+            return {"WK", "BAT", "AR", "BOWL"}
+        rc = team.role_counts or {}
+        return {r for r, min_req in reqs.items() if int(rc.get(r, 0)) < min_req}
+
+    def _fits_overseas(team: Team, player: Player) -> bool:
+        if not overseas_limit or not player.is_overseas:
+            return True
+        return team.overseas_count < OVERSEAS_MAX_PER_TEAM
+
+    def _pick_lot_for_team(team: Team) -> AuctionLot | None:
+        missing = _missing_roles(team)
+        # 1. Prefer best-rated player filling a missing role and fitting overseas limit
+        if missing:
+            for idx, l in enumerate(unique_candidates):
+                if l.player.role in missing and _fits_overseas(team, l.player):
+                    return unique_candidates.pop(idx)
+        # 2. Fallback: best-rated player fitting overseas limit
+        for idx, l in enumerate(unique_candidates):
+            if _fits_overseas(team, l.player):
+                return unique_candidates.pop(idx)
+        # 3. Last resort if pool exhausted: query DB for any unsold player
+        extra = (
+            Player.objects.exclude(id__in=seen_pids)
+            .order_by("-career_rating")
+        )
+        for p in extra:
+            if (not missing or p.role in missing) and _fits_overseas(team, p):
+                seen_pids.add(p.id)
+                return AuctionLot.objects.create(
+                    room=room,
+                    player=p,
+                    order_index=9999,
+                    round_number=3,
+                    base_price=lot_base_price(p, room.settings),
+                    status=AuctionLot.STATUS_UNSOLD,
                 )
-                if eligible:
-                    lot.status = AuctionLot.STATUS_SOLD
-                    lot.sold_to = team
-                    lot.sold_price = lot.base_price
-                    lot.is_auto_assigned = True
-                    lot.ended_at = timezone.now()
-                    lot.save()
+        return None
 
-                    team.purse_remaining -= lot.base_price
-                    team.squad_count += 1
-                    if lot.player.is_overseas:
-                        team.overseas_count += 1
-                    rc = dict(team.role_counts or {})
-                    rc[lot.player.role] = rc.get(lot.player.role, 0) + 1
-                    team.role_counts = rc
-                    team.save()
+    # Teams take turns, fewest players first
+    while True:
+        incomplete = [t for t in teams if t.squad_count < team_size]
+        if not incomplete:
+            break
+        incomplete.sort(key=lambda t: (t.squad_count, t.joined_at))
+        team = incomplete[0]
 
-                    auto_assigned.append(
-                        {"team_id": str(team.id), "player_name": lot.player.name, "price": lot.base_price}
-                    )
-                    unsold_lots.pop(idx)
-                    assigned = True
-                    break
-            if not assigned:
-                break
+        lot = _pick_lot_for_team(team)
+        if not lot:
+            break
+
+        charge = min(lot.base_price, team.purse_remaining)
+        lot.status = AuctionLot.STATUS_SOLD
+        lot.sold_to = team
+        lot.sold_price = charge
+        lot.is_auto_assigned = True
+        lot.ended_at = timezone.now()
+        lot.save()
+
+        team.purse_remaining -= charge
+        team.squad_count += 1
+        if lot.player.is_overseas:
+            team.overseas_count += 1
+        rc = dict(team.role_counts or {})
+        rc[lot.player.role] = rc.get(lot.player.role, 0) + 1
+        team.role_counts = rc
+        team.save()
+
+        auto_assigned.append(
+            {
+                "team_id": str(team.id),
+                "player_name": lot.player.name,
+                "price": charge,
+            }
+        )
 
     room.status = Room.STATUS_FINISHED
     room.save(update_fields=["status", "last_activity_at"])
     ActivityLog.objects.create(
         room=room,
         event_type=ActivityLog.TYPE_SYSTEM,
-        message="Auction finished!",
+        message="Auction finished! All teams completed.",
     )
     return {"action": "FINISHED", "auto_assigned": auto_assigned}
 
