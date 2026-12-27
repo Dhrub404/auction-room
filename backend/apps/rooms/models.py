@@ -37,6 +37,9 @@ class Room(models.Model):
         related_name="hosted_rooms",
     )
     unsold_round_started = models.BooleanField(default=False)
+    lineup_deadline = models.DateTimeField(null=True, blank=True)
+    tournament_data = models.JSONField(default=dict)
+    title_history = models.JSONField(default=list)
     last_activity_at = models.DateTimeField(auto_now=True, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -63,8 +66,11 @@ class Team(models.Model):
     role_counts = models.JSONField(default=default_role_counts)
 
     playing_xi_ids = models.JSONField(default=list)
+    bowler_ids = models.JSONField(default=list)
     captain_id = models.IntegerField(null=True, blank=True)
     vice_captain_id = models.IntegerField(null=True, blank=True)
+    titles_won = models.IntegerField(default=0)
+    is_champion = models.BooleanField(default=False)
     joined_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

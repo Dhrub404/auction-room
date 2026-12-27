@@ -342,7 +342,8 @@ def _finish_auction(room: Room, teams: list[Team]) -> dict[str, Any]:
         )
 
     room.status = Room.STATUS_FINISHED
-    room.save(update_fields=["status", "last_activity_at"])
+    room.lineup_deadline = timezone.now() + timedelta(seconds=60)
+    room.save(update_fields=["status", "lineup_deadline", "last_activity_at"])
     ActivityLog.objects.create(
         room=room,
         event_type=ActivityLog.TYPE_SYSTEM,

@@ -7,13 +7,14 @@ from typing import Any
 from django.db.models import Count
 
 from apps.auction.models import AuctionLot
+from apps.auction.services.composition import get_team_size
 from apps.rooms.constants import STRUCTURED_MINIMUMS
 from apps.rooms.models import Room, Team
 
 
 def score_team(team: Team, squad_lots: list[AuctionLot], settings: dict[str, Any]) -> dict[str, Any]:
     """Compute 0-100 team score and breakdown for a team."""
-    playing_size = int(settings.get("playing_team_size", 11))
+    playing_size = get_team_size(settings)
     xi_ids = set(team.playing_xi_ids or [])
 
     if xi_ids:
@@ -103,8 +104,11 @@ def build_results_payload(room: Room) -> dict[str, Any]:
                 "overseas_count": t.overseas_count,
                 "role_counts": t.role_counts,
                 "playing_xi_ids": t.playing_xi_ids or [],
+                "bowler_ids": t.bowler_ids or [],
                 "captain_id": t.captain_id,
                 "vice_captain_id": t.vice_captain_id,
+                "titles_won": t.titles_won,
+                "is_champion": t.is_champion,
                 "score": breakdown,
                 "squad": squad,
             }
@@ -141,6 +145,9 @@ def build_results_payload(room: Room) -> dict[str, Any]:
             "code": room.code,
             "status": room.status,
             "settings": room.settings,
+            "lineup_deadline": room.lineup_deadline.isoformat() if room.lineup_deadline else None,
+            "title_history": room.title_history or [],
+            "host_team_id": str(room.host_team_id) if room.host_team_id else None,
         },
         "leaderboard": team_results,
         "awards": {

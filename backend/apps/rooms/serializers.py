@@ -15,6 +15,8 @@ class TeamSerializer(serializers.ModelSerializer):
             "squad_count",
             "overseas_count",
             "role_counts",
+            "titles_won",
+            "is_champion",
             "joined_at",
         ]
 
@@ -32,6 +34,8 @@ class RoomSerializer(serializers.ModelSerializer):
             "settings",
             "host_team_id",
             "unsold_round_started",
+            "lineup_deadline",
+            "title_history",
             "teams",
             "created_at",
         ]
