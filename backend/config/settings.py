@@ -69,7 +69,7 @@ ASGI_APPLICATION = "config.asgi.application"
 
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
-    "postgres://auction:auction@localhost:5432/auction_db",
+    f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
 )
 DATABASES = {
     "default": dj_database_url.parse(

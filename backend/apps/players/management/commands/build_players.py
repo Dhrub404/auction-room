@@ -15,16 +15,16 @@ from apps.players.services.cricsheet import (
 )
 
 CHECK_PLAYERS = [
-    "Virat Kohli",
-    "Rohit Sharma",
-    "MS Dhoni",
-    "Jasprit Bumrah",
-    "Rashid Khan",
-    "Ravindra Jadeja",
-    "Suryakumar Yadav",
-    "Sunil Narine",
-    "Yuzvendra Chahal",
-    "KL Rahul",
+    ("Virat Kohli", "V Kohli"),
+    ("Rohit Sharma", "RG Sharma"),
+    ("MS Dhoni", "MS Dhoni"),
+    ("Jasprit Bumrah", "JJ Bumrah"),
+    ("Rashid Khan", "Rashid Khan"),
+    ("Ravindra Jadeja", "RA Jadeja"),
+    ("Suryakumar Yadav", "SA Yadav"),
+    ("Sunil Narine", "SP Narine"),
+    ("Yuzvendra Chahal", "YS Chahal"),
+    ("KL Rahul", "KL Rahul"),
 ]
 
 
@@ -153,14 +153,14 @@ class Command(BaseCommand):
 
         # Print 10-player per-season verification table
         self.stdout.write("\n=== Verification Table: 10 Well-Known Players (Per Season) ===")
-        for target_name in CHECK_PLAYERS:
+        for display_label, search_name in CHECK_PLAYERS:
             player = (
-                Player.objects.filter(name__icontains=target_name)
+                Player.objects.filter(name__icontains=search_name)
                 .order_by("-career_rating")
                 .first()
             )
             if not player:
-                self.stdout.write(f"\n[Not found: {target_name}]")
+                self.stdout.write(f"\n[Not found: {display_label}]")
                 continue
 
             self.stdout.write(
