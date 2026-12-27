@@ -1,0 +1,4 @@
+{
+  "_comment": "Editable player overrides keyed by cricsheet_id. Any player not listed here has is_verified=false.",
+  "players": {}
+}
