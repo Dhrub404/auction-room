@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const WS_BASE = import.meta.env.VITE_WS_BASE_URL || "ws://localhost:8000/ws";
+const rawWsUrl = (import.meta.env.VITE_WS_URL || "ws://localhost:8000").replace(/\/$/, "");
+const WS_BASE = import.meta.env.VITE_WS_BASE_URL || `${rawWsUrl}/ws`;
 
 export function getStoredToken(code) {
   return localStorage.getItem(`auction_token_${code.toUpperCase()}`) || "";
